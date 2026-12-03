@@ -101,6 +101,22 @@ The purpose of the unique-entropy, `u`, field in any block is to provide suffici
 
 A unique-entropy, `u` field, MAY optionally appear in any block (field map) at any level of an ACDC. Whenever a block in an ACDC includes a unique-entropy, `u`, field then, its associated SAID, `d`, field makes a blinded commitment to the contents of that block. The unique-entropy, `u`, field is the blinding factor. This makes that block securely partially disclosable or even selectively disclosable, notwithstanding disclosure of the associated Schema of the block along with the block SAID. With an embedded unique-entropy field value that contains sufficient cryptographic entropy, the block contents can only be discovered if the included unique-entropy field is explicitly disclosed. Likewise, when a unique-entropy, `u`, field appears at the top level of an ACDC then, that top-level SAID, `d`, field makes a blinded commitment to the contents of the whole ACDC itself. Thus, the whole ACDC, not merely some block within the ACDC, MAY be disclosed in a correlation-minimizing (what some call privacy-preserving) manner.
 
+#### Hierarchical deterministic derivation function
+
+Where this specification says that a value is derived from a shared secret salt with a hierarchical deterministic derivation function, the derivation MUST be the one defined here, so that two parties holding the salt, which may run different implementations, derive the same value.
+
+The inputs are a secret salt, a context string, a path, and an output length.
+
+1. The salt MUST be a `Salt_128` primitive (code `0A`), whose raw value is 16 bytes with approximately 128 bits of entropy.
+2. The context string is a fixed string given by the use that invokes the function. Each use names its own context string, and no two uses share one.
+3. The path is a string given by the use, encoded as UTF-8. A numeric index in a path MUST be rendered as lowercase hexadecimal with no leading zeros. Components of a path are separated by `.`, which cannot occur in a qualified Base64 value.
+4. The key material is the 16 raw bytes of the salt followed by the bytes of the path. Because the salt has a fixed length, this concatenation is unambiguous.
+5. The output is the first output-length bytes of BLAKE3 in key-derivation mode (`derive_key`) [[75](#BLAKE3)], given the context string and the key material.
+
+The context string separates each use from every other use of the same salt, including the derivation of key pairs, so that disclosing one derived value reveals nothing about the salt or about any value derived from it for another purpose.
+
+This is a fast key-derivation function, not a password-hashing function such as Argon2. A slow or memory-hard function protects a secret of low entropy against guessing. The salt here has approximately 128 bits of entropy, so an adversary who does not hold it faces a search of approximately 2<sup>128</sup> salts, which a per-guess work factor does not materially lengthen; a slow function would only add cost to every value the salt holders derive. A salt derived from a passcode or other low-entropy secret MUST first be stretched into a `Salt_128` with a password-hashing function before it is used here.
+
 ### Autonomic IDentifier (AID) Fields
 
 Some fields, such as the `i`, Issuer identifier field, MUST each have an [[ref: AID]] as its value. An AID is a fully qualified Self-certifying Identifier (SCID) that follows the KERI protocol [[2](#KERI)].  An AID MUST be derived from one or more `(public, private)` key pairs using asymmetric or public-key cryptography to create verifiable digital signatures [[52](#DSig)]. Each AID SHOULD have set of one or more Controllers who each control a private key. By virtue of their private key(s), the Controllers MAY make statements on behalf of the associated AID backed by uniquely verifiable commitments via digital signatures on those statements. Any entity then MAY verify those signatures using the associated set of public keys. No shared or trusted relationship between the Controllers and Verifiers is REQUIRED. The verifiable key state for AIDs MUST be established with the KERI protocol [[2](#KERI)]. The use of AIDs enables ACDCs to be used in a portable but securely attributable, fully decentralized manner in an ecosystem that spans trust domains.
@@ -2275,9 +2291,9 @@ When not empty, the unique-entropy `u` field value MUST be a cryptographic stren
 
 When used in public (unblinded) mode, the unique-entropy, `u` field value MAY be the empty nonce value.
 
-The unique-entropy `u` field should use the `Salt_256` code for a 32-byte (256-bit) raw salty nonce value with approximately 256 bits of cryptographic strength. But any appropriate cryptographic digest may be used. Typically, this is some derivation process using a salt and a deterministic path based on the sequence number of the associated  `bup` event message. When used in public unblinded mode, the unique-entropy, `u` field value MAY be the CESR `Empty` primitive code with value `1AAP`.
+The unique-entropy `u` field SHOULD use the `Salt_256` code for a 32-byte (256-bit) raw salty nonce. When used in public (unblinded) mode, the unique-entropy `u` field value MAY be the CESR `Empty` primitive code with value `1AAP`.
 
-When the unique-entropy, `u`, is derived from a shared secret salt and a public path, such as the sequence number using a hierarchically deterministic derivation algorithm, and given that the possible state values are finite and small, then any holder of the shared secret can derive the state given the public information in the top-level fields of the transaction event. When the `u` field value is derived from a shared secret salt, the derivation algorithm MUST preserve the approximately 128 bits of cryptographic strength. This typically means a derived unique-entropy `u` field value is 256 bits in length.
+When the unique-entropy `u` field value is derived from a shared secret salt and a public path, and the possible state values are finite and small, then any holder of the shared secret salt can derive the state from the public information in the top-level fields of the transaction event. A derived unique-entropy `u` field value MUST be computed as defined in [Deriving the blind](#deriving-the-blind).
 
 When the unique-entropy value is not derived with a hierarchically deterministic derivation algorithm, the Issuer and Issuee may need to interact for each transaction event update in order to exchange the shared secret salt.
 
@@ -2331,11 +2347,32 @@ In some applications, it is desirable that the current state of an ACDC be hidde
 
 Usually, a disclosure of a blinded state by Discloser to Disclosee is interactive. A Disclosee may only observe the state when first unblinded in an interactive exchange with the Discloser. After disclosure, the Discloser may then request that the Issuer update the state with a new blinding factor (the blind). The Disclosee cannot then observe the current state of the TEL without yet another disclosure interaction with the Discloser.
 
-The blind is derived from a secret salt shared between the Issuer and the designated Discloser. The current blind is deterministically derived from this salt and the sequence number of the transaction event. This is used to blind the state of the event. To elaborate, the hierarchically deterministic derivation path for the blind is the sequence number of the TEL event, which, combined with the salt, produces a universally unique salty nonce (UE) to act as the blind. The Issuer publishes the transaction event with a blinded state so that a Validator can independently verify the Issuer's commitment to that state, but without being able to determine the state via a transaction event seal in the Issuer's KEL with the SAID of that event. Only the Issuer can change the actual blinded state. Only the Issuer and Discloser have a copy of the secret salt, so only they can independently derive the current blind from the sequence number. Given the blind and a small finite number of possible values for the transaction state, the Discloser can verifiably discover and hence unblind the current transaction state from the published SAID of the current transaction event, its sequence number, and the shared secret salt.
+The blind is derived from a secret salt shared between the Issuer and the designated Discloser. The current blind is deterministically derived from this salt and the sequence number of the transaction event. This is used to blind the state of the event. To elaborate, the derivation path for the blind is the Registry SAID and the sequence number of the TEL event, which, combined with the salt, produce a unique salty nonce (UE) to act as the blind, as defined in [Deriving the blind](#deriving-the-blind). The Issuer publishes the transaction event with a blinded state so that a Validator can independently verify the Issuer's commitment to that state, but without being able to determine the state via a transaction event seal in the Issuer's KEL with the SAID of that event. Only the Issuer can change the actual blinded state. Only the Issuer and Discloser have a copy of the secret salt, so only they can independently derive the current blind from the sequence number. Given the blind and a small finite number of possible values for the transaction state, the Discloser can verifiably discover and hence unblind the current transaction state from the published SAID of the current transaction event, its sequence number, and the shared secret salt.
 
 The Issuer MAY provide an authenticated service endpoint for the Discloser to which the Discloser can make a signed request to update the blind.  Each new event published by the Issuer in the Registry MUST increment the sequence number and hence the blinding factor, but MAY or MAY not change the actual blinded state.  Because each updated event in the Registry has a new blinding factor, regardless of any actual change of state or not, an observer cannot correlate state to event updates.
 
 In some cases, the Blindable-State-Registry may provide correlatable information, such as when the first real transaction state is always the same or the final state results in the registry's disuse. In those cases, the Issuer MAY choose to define an empty state and an empty ACDC SAID as known placeholder values. The first transaction state update event in the Registry can, therefore, be published before any real ACDC has been created, to which it may be later applied. Disuse of the Registry can be hidden by continuing to update the blind to the state without changing the final state value for some time after the ACDC has been revoked or abandoned.
+
+##### Deriving the blind
+
+The blind for the transaction event with sequence number `sn` in the Registry whose SAID is `rd` is computed with the [hierarchical deterministic derivation function](#hierarchical-deterministic-derivation-function), given
+
+- the secret salt shared between the Issuer and the Discloser,
+- the context string `KERI ACDC 2026-12-02 blindable state blind`,
+- the path formed from the Registry SAID `rd`, in its qualified Base64 text form, followed by `.`, followed by `sn` rendered as lowercase hexadecimal with no leading zeros, and
+- an output length of 32 bytes.
+
+The unique-entropy `u` field value is that output encoded as a `Salt_256` primitive (code `a`).
+
+Including the Registry SAID in the path means that an Issuer who uses one salt for several Registries still produces distinct blinds in each of them, so a blind disclosed for one Registry cannot be used to test the blinded states of another.
+
+For example, given the salt `0ABhY2Rjc3BlY3dvcmtyYXdm` and the Registry SAID `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ`:
+
+| `sn` | path | raw blind (hex) | `u` |
+|---|---|---|---|
+| 1 | `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.1` | `3883d8e4a5796b14634a22219e48f3b4e920a53567e22060e518ec43c054ac9f` | `aDiD2OSleWsUY0oiIZ5I87TpIKU1Z-IgYOUY7EPAVKyf` |
+| 2 | `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.2` | `f86b1240f5115bd0b3d4d9fc9a73aafb6b06e2392c7e58b97e69f6a5f49feb89` | `aPhrEkD1EVvQs9TZ_JpzqvtrBuI5LH5YuX5p9qX0n-uJ` |
+| 26 | `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.1a` | `c4806b5be4083165f960eb8af2d7071d53d05a26ff46dbe6e532f5f6362429a7` | `aMSAa1vkCDFl-WDrivLXBx1T0Fom_0bb5uUy9fY2JCmn` |
 
 ##### Calculating the SAID of the serialized Blinded Attribute block
 
@@ -2347,6 +2384,8 @@ As mentioned previously, disclosure of the blinded attribute block can be provid
 
 
 ##### Blinded Attribute Block Placeholder Calculation Example
+
+> Note: the unique-entropy `u` values in this example, and the BLIDs and SAIDs computed from them, were produced by a derivation that predates [Deriving the blind](#deriving-the-blind). They are to be regenerated with that derivation.
 
 Suppose the unique-entropy, `u` field value is encoded as `aG1lSjdJSNl7TiroPl67Uqzd5eFvzmr6bPlL7Lh4ukv8`, the empty placeholder transaction ACDC said, `td` field value is encoded as `1AAP` (CESR coding for the empty value), and the transaction state, `ts` field is also encoded as `1AAP` for empty. The digest to be used to compute the BLID (Blinding SAID) is the BLAKE3-256 digest, which, when CESR encoded, has a length of 44 characters. This is filled with forty-four `#` dummy characters.  The resulting length of the group content is 96 characters.
 
@@ -2391,6 +2430,8 @@ An unblinded attachment of this blinded attribute block would be prefixed with t
 
 ##### Blinded Attribute Block ACDC State Calculation Example
 
+> Note: the unique-entropy `u` values in this example, and the BLIDs and SAIDs computed from them, were produced by a derivation that predates [Deriving the blind](#deriving-the-blind). They are to be regenerated with that derivation.
+
 For example, suppose the unique-entropy, `u` field value is encoded as `aLfCdNAnc-0P2SiruarZSajXiUWu5iU2VfQahvpNCyzB` the transaction ACDC said, `td` field value is encoded as `EP-iKGmXD-iZu3RhVA2FTI-dOdX50bRBV3VDCy-peOtv`, and the transaction state, `ts` field value is the string "issued" encoded as `0Missued`. The digest to be used to compute the BLID is the BLAKE3-256 digest, which when CESR encoded has a length of 44 characters. This is filled with forty-four `#` dummy characters.  The resulting length of the group content is 140 characters.
 
 For the sake of clarity, the field values are shown in the table below:
@@ -2433,6 +2474,8 @@ An attachment of this blinded attribute block would be prefixed with the appropr
 ```
 
 #### Blinded State Registry Example
+
+> Note: the unique-entropy `u` values in this example, and the BLIDs and SAIDs computed from them, were produced by a derivation that predates [Deriving the blind](#deriving-the-blind). They are to be regenerated with that derivation.
 
 Consider a blindable state revocation registry for ACDCs operated in blinded (private) mode. The transaction state can be one of two values, `issued` or `revoked`. In this case, the placeholder value of the empty string for the transaction state, `ts` field, is also employed to decorrelate the initialization.  The Issuer with AID, `ECWJZFBtllh99fESUOrBvT3EtBujWtDKCmyzDAXWhYmf` first creates one among many placeholder Registries by issuing the following transaction event:
 
@@ -2478,11 +2521,11 @@ Notice in the event above that the registry SAID, `rd` field value matches the v
 
 Notice that the value of the BLID blinded attribute, `b` field in the transaction event, matches the value of the BLID `d` field in the expanded attribute block.  Likewise, notice that the value of the transaction ACDC SAID, in the `td` field, is the CESR encoded value for empty, serving as a placeholder value. Furthermore, the value of the transaction state, `ts` field, is also the CESR encoded value for empty. This indicates that the transaction state does not yet correspond to a real ACDC.  The blind for this placeholder attribute block may be updated any number of times prior to its first use as the true state of a real ACDC.
 
-At some later time, the issuer issues a new blindable update event, `bup`, with a new blind, unique-entropy `u` field value in the associate attribute block, derived from the shared Salt and the sequence number of the `bup` event.  This makes the first use(s) of the registry uncorrelated with the eventual actual issuance of a real ACDC. In this case, the Issuer used a hierarchically deterministic algorithm to compute the unique-entropy, `u` field in the blinded attribute block.
+At some later time, the issuer issues a new blindable update event, `bup`, with a new blind, unique-entropy `u` field value in the associate attribute block, derived from the shared Salt, the Registry SAID and the sequence number of the `bup` event, as defined in [Deriving the blind](#deriving-the-blind).  This makes the first use(s) of the registry uncorrelated with the eventual actual issuance of a real ACDC. In this case, the Issuer computed the unique-entropy, `u` field in the blinded attribute block as defined in [Deriving the blind](#deriving-the-blind).
 
-To do this, the Issuer and Discloser/Issuee must first have exchanged a shared secret salt from which the value of the blind, unique-entropy, `u` field was derived. The shared secret salt MUST have approximately 128 bits of cryptographic entropy. The unique-entropy field value is calculated using a hierarchically deterministic algorithm from the salt and the sequence number of the transaction event as the deterministic path. To preserve cryptographic entropy during derivation, the value of the unique-entropy `u` field must be twice as long as the shared secret salt.
+To do this, the Issuer and Discloser/Issuee must first have exchanged a shared secret salt from which the value of the blind, unique-entropy, `u` field was derived. The shared secret salt MUST have approximately 128 bits of cryptographic entropy. The unique-entropy field value is calculated from the salt, the Registry SAID and the sequence number of the transaction event as defined in [Deriving the blind](#deriving-the-blind).
 
-Suppose even later, the real ACDC is issued and is uniquely identified by its top-level SAID, `d`, field value, namely, `EP-iKGmXD-iZu3RhVA2FTI-dOdX50bRBV3VDCy-peOtv`. The Issuer creates a new BLID blinded attribute, `b` field value with the ACDC SAID value for its `td` field with `issued` as the ACDC state for the `ts` field.  The unique-entropy, `u`, field uses the hierarchically deterministic algorithm with the shared secret salt and the deterministic path set to the next sequence number.  The Issuer issues a new blindable update event `bup` with its `b` field set to the SAID of the new blinded attribute block.
+Suppose even later, the real ACDC is issued and is uniquely identified by its top-level SAID, `d`, field value, namely, `EP-iKGmXD-iZu3RhVA2FTI-dOdX50bRBV3VDCy-peOtv`. The Issuer creates a new BLID blinded attribute, `b` field value with the ACDC SAID value for its `td` field with `issued` as the ACDC state for the `ts` field.  The unique-entropy, `u`, field is derived as defined in [Deriving the blind](#deriving-the-blind) for the next sequence number.  The Issuer issues a new blindable update event `bup` with its `b` field set to the SAID of the new blinded attribute block.
 
 The Discloser can then download the published blinded update `bup` transaction event to get the sequence number `n` field value. With that value and the shared secret salt, the Discloser can regenerate the blind unique entropy and the `u` field value. The Discloser also knows the real ACDC that will be used for this Registry. Consequently, it knows that the value of the ACDC, SAID, `td` field MUST be either the empty string placeholder or the real ACDC SAID given above.
 
@@ -2524,7 +2567,7 @@ The Discloser can then instruct the Issuer to issue one or more updates with new
 Suppose, sometime later, a Validator requires that the Discloser provide continuing proof of issuance. In that case, the Discloser would disclose the current state of the Registry. Suppose it has been revoked. The Discloser may either refuse to disclose (with the associated consequences) or may only verifiably disclose the true state.
 The Discloser could continue to have the blind updated periodically. This would generate new blindable update, `bup` transaction events with new values for its blinded attribute, `b` field, but without changing either the `td` or `ts` field values. This decorrelates the time of revocation with respect to the latest event in the Registry.
 
-At some time later, the issuer decides to revoke the issuance. The Issuer first creates a new BLID blinded attribute block with the `td` field set to the SAID of the ACDC and `revoked` as the value of the `ts` field.  The unique-entropy, `u`, field uses the hierarchically deterministic algorithm with the shared secret salt and the deterministic path set to the next sequence number, which in this case is `3`, to compute its value.  The Issuer issues a new blindable update event `bup` with its `b` field set to the SAID of this new blinded attribute block.
+At some time later, the issuer decides to revoke the issuance. The Issuer first creates a new BLID blinded attribute block with the `td` field set to the SAID of the ACDC and `revoked` as the value of the `ts` field.  The unique-entropy, `u`, field is computed as defined in [Deriving the blind](#deriving-the-blind) for the next sequence number, which in this case is `3`.  The Issuer issues a new blindable update event `bup` with its `b` field set to the SAID of this new blinded attribute block.
 
 The published blindable update transaction event is as follows:
 
@@ -2682,6 +2725,8 @@ When the bound Issuee key event SAID, `bd`, field value is a placeholder as indi
 
 ##### Bound Blinded Attribute Block Placeholder Calculation Example
 
+> Note: the unique-entropy `u` values in this example, and the BLIDs and SAIDs computed from them, were produced by a derivation that predates [Deriving the blind](#deriving-the-blind). They are to be regenerated with that derivation.
+
 Suppose the unique-entropy, `u` field value is encoded as `aJxtoz6qVeJxPCZvP-qBJifRfIxP3itQBVAAu7JJHxMa`, the empty placeholder transaction ACDC said, `td` field value is encoded as `1AAP` (CESR coding for the empty value), the transaction state, `ts` field is also encoded as `1AAP` for empty, the bound Issuee key event sequence number, `bn` field value is encoded as `MAAA` for 0, and the bound Issuee key event SAID, `bd` field value is encoded as `1AAP` (CESR coding for the empty value).
 
 The digest to be used to compute the BLID (Blinding SAID) is the BLAKE3-256 digest, which, when CESR encoded, has a length of 44 characters. This is filled with forty-four `#` dummy characters.  The resulting length of the group content is 104 characters.
@@ -2730,6 +2775,8 @@ An unblinded attachment of this blinded attribute block would be prefixed with t
 
 ##### Blinded Attribute Block ACDC State Calculation Example
 
+> Note: the unique-entropy `u` values in this example, and the BLIDs and SAIDs computed from them, were produced by a derivation that predates [Deriving the blind](#deriving-the-blind). They are to be regenerated with that derivation.
+
 For example, suppose the unique-entropy, `u` field value is encoded as `aKNPEY4_60x6vUx2g5_5kAoJTn0RDspR04Ql8ecNyTkO` the transaction ACDC said, `td` field value is encoded as `EP-iKGmXD-iZu3RhVA2FTI-dOdX50bRBV3VDCy-peOtv`, the transaction state, `ts` field value is the string "issued" encoded as `0Missued`, the bound Issuee key event sequence number, `bn` field value is encoded as `MAAB` for 1, and the bound Issuee key event SAID, `bd` field value is encoded as `EJOnAKXGaSyJ_43kit0V806NNeGWS07lfjybB1UcfWsv`. The digest to be used for computing the BLID is the BLAKE3-256 digest, which, when CESR-encoded, has a length of 44 characters. This is filled with forty-four `#` dummy characters.  The resulting length of the group content is 188 characters.
 
 For the sake of clarity, the field values are shown in the table below:
@@ -2777,6 +2824,8 @@ An attachment of this blinded attribute block would be prefixed with the appropr
 
 #### Bound Blinded State Registry Example
 
+> Note: the unique-entropy `u` values in this example, and the BLIDs and SAIDs computed from them, were produced by a derivation that predates [Deriving the blind](#deriving-the-blind). They are to be regenerated with that derivation.
+
 Consider a bound blindable state revocation registry for ACDCs operated in blinded (private) mode. This is identical to the blindable state revocation registry example above except that the bound blindable attribute blocks are used instead of merely blindable attribute blocks.  As above, the transaction state can be one of two values, `issued` or `revoked`. In this case, the placeholder value of the empty string for the transaction state, `ts` field, is also employed to decorrelate the initialization.  The Issuer with AID, `ECWJZFBtllh99fESUOrBvT3EtBujWtDKCmyzDAXWhYmf` first creates one among many placeholder Registries by issuing the following transaction event:
 
 ```python
@@ -2821,9 +2870,9 @@ Notice in the event above that the registry SAID, `rd` field value matches the v
 
 Notice that the value of the BLID bound blinded attribute, `b` field in the transaction event, matches the value of the BLID, `d`, field in the expanded bound blinded attribute block.  Likewise, notice that the value of the transaction ACDC SAID, in the `td` field, is the CESR encoded value for empty, serving as a placeholder value, as it the value of the transaction state, `ts` field, which is also the CESR encoded value for empty. Furthermore, the values of the bound Issuee key event sequence number, `bn`, and the bound Issuee key event SAID fields are the placeholder values of `MAAA` and `1AAP`. This indicates that the transaction state does not yet correspond to a real ACDC, nor does the bound Issuee key state yet correspond to an extant Issuee's key state.  The blind for this placeholder attribute block may be updated any number of times prior to its first use as the true state of a real ACDC with a real Issuee.
 
-At some later time, the issuer issues a new blindable update event, `bup`, with a new blind, unique-entropy `u` field value in the associate attribute block, derived from the shared Salt and the sequence number of the `bup` event.  This makes the first use(s) of the registry uncorrelated with the eventual actual issuance of a real ACDC. In this case, the Issuer used a hierarchically deterministic algorithm to compute the unique-entropy, `u` field in the blinded attribute block.
+At some later time, the issuer issues a new blindable update event, `bup`, with a new blind, unique-entropy `u` field value in the associate attribute block, derived from the shared Salt, the Registry SAID and the sequence number of the `bup` event, as defined in [Deriving the blind](#deriving-the-blind).  This makes the first use(s) of the registry uncorrelated with the eventual actual issuance of a real ACDC. In this case, the Issuer computed the unique-entropy, `u` field in the blinded attribute block as defined in [Deriving the blind](#deriving-the-blind).
 
-Suppose even later, the real ACDC is issued and is uniquely identified by its top-level SAID, `d`, field value, namely, `EP-iKGmXD-iZu3RhVA2FTI-dOdX50bRBV3VDCy-peOtv`. The Issuer creates a new BLID, bound blinded attribute, `b` field value, with the ACDC SAID value for its `td` field, with `issued` as the ACDC state for the `ts` field, with the bound Issuee key event sequence number, `bn`, and key event SAID, `bd` field values taken from the Issuee AID's current key event.  The unique-entropy, `u`, field uses the hierarchically deterministic algorithm with the shared secret salt and the deterministic path set to the next sequence number.  The Issuer issues a new bound blindable update event `bup` with its `b` field set to the SAID of the new bound blinded attribute block.
+Suppose even later, the real ACDC is issued and is uniquely identified by its top-level SAID, `d`, field value, namely, `EP-iKGmXD-iZu3RhVA2FTI-dOdX50bRBV3VDCy-peOtv`. The Issuer creates a new BLID, bound blinded attribute, `b` field value, with the ACDC SAID value for its `td` field, with `issued` as the ACDC state for the `ts` field, with the bound Issuee key event sequence number, `bn`, and key event SAID, `bd` field values taken from the Issuee AID's current key event.  The unique-entropy, `u`, field is derived as defined in [Deriving the blind](#deriving-the-blind) for the next sequence number.  The Issuer issues a new bound blindable update event `bup` with its `b` field set to the SAID of the new bound blinded attribute block.
 
 Suppose the associated update event occurs at sequence number 2 and the bound Issuee key event occurs at sequence number 1 in the Issuee's KEL. The published blindable update transaction event is as follows:
 
@@ -2854,7 +2903,7 @@ The value of the bound blinded attribute block BLID, `b` field, is taken from th
 
 Notice that the value of the bound blinded attribute, BLID, `b` field in the transaction event, matches the value of the BLID (Blinding SAID), `d` field in the expanded bound blinded attribute block. Further notice that the value of the `td` field is the same as the SAID (top-level `d`) field value of the issued ACDC.  Also, notice that in this case, the value of the transaction state, `ts` field, is `issued` (not the empty placeholder). Finally, notice, that the values of the bound Issuee key event sequence number and SAID field are not placeholders but correspond to a key event with sequence number == 1 (`s` field value), and SAID = `EJOnAKXGaSyJ_43kit0V806NNeGWS07lfjybB1UcfWsv` (`d` field value).
 
-At some time later, the issuer decides to revoke the issuance. The Issuer first creates a new BLID, a bound blinded attribute block, with the `td` field set to the SAID of the ACDC and `revoked` as the value of the `ts` field with the bound Issuee key event sequence number, `bn`, and key event SAID, `bd` field values taken from the Issuee AID's current key event. In this case, the Issuee's key event is as sequence number == 8. The unique-entropy, `u`, field uses a hierarchically deterministic algorithm with a shared secret salt and a deterministic path set to the next sequence number, which in this case is `3`, to compute its value.  The Issuer issues a new blindable update event `bup` with its `b` field set to the SAID of this new blinded attribute block.
+At some time later, the issuer decides to revoke the issuance. The Issuer first creates a new BLID, a bound blinded attribute block, with the `td` field set to the SAID of the ACDC and `revoked` as the value of the `ts` field with the bound Issuee key event sequence number, `bn`, and key event SAID, `bd` field values taken from the Issuee AID's current key event. In this case, the Issuee's key event is as sequence number == 8. The unique-entropy, `u`, field is computed as defined in [Deriving the blind](#deriving-the-blind) for the next sequence number, which in this case is `3`.  The Issuer issues a new blindable update event `bup` with its `b` field set to the SAID of this new blinded attribute block.
 
 The published blindable update transaction event is as follows:
 
@@ -5052,6 +5101,8 @@ The ACDC's schema is as follows:
 
 #### Registry-Dependent Issuance Lifecycle
 
+> Note: the blinding values in Steps 3 to 5, and the BLIDs and SAIDs computed from them, were produced by a derivation that predates [Deriving the blind](#deriving-the-blind). They are to be regenerated with that derivation.
+
 The examples above reference each issuer's registry by its identifier (for
 example `regAmy`) as though it already existed. This example instead walks the
 full lifecycle an issuer performs before and during issuance: it creates the
@@ -5328,6 +5379,8 @@ changes as disclosure progresses.
 <a id="RFC2119">73</a><a id="ref73"></a>. IETF RFC-2119 [Key words for use in RFCs to Indicate Requirement Levels](https://www.rfc-editor.org/rfc/rfc2119.txt). S. Bradner. 1997-03. Status: Best Current Practice
 
 <a id="IT7498">74</a><a id="ref74"></a>. ISO/IEC 7498-1:1994 Information technology — Open Systems Interconnection — Basic Reference Model: The Basic Model. June 1999. Introduction. Retrieved 26 August 2022.
+
+<a id="BLAKE3">75</a><a id="ref75"></a>. BLAKE3: one function, fast everywhere. J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn. https://github.com/BLAKE3-team/BLAKE3-specs/blob/master/blake3.pdf
 
 
 ### Informative section
