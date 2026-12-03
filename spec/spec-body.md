@@ -103,7 +103,7 @@ A unique-entropy, `u` field, MAY optionally appear in any block (field map) at a
 
 #### Hierarchical deterministic derivation function
 
-Where this specification says that a value is derived from a shared secret salt with a hierarchical deterministic derivation function, the derivation MUST be the one defined here, so that two parties holding the salt, which may run different implementations, derive the same value.
+This section defines the hierarchical deterministic derivation function. A use that names a context string for it, such as [Deriving the blind](#deriving-the-blind), MUST derive its value as defined here, so that two parties holding the salt, which may run different implementations, derive the same value. The other uses of hierarchical deterministic derivation in this specification name no context string, and this section does not yet govern them.
 
 The inputs are a secret salt, a context string, a path, and an output length.
 
@@ -115,7 +115,7 @@ The inputs are a secret salt, a context string, a path, and an output length.
 
 The context string separates each use from every other use of the same salt, including the derivation of key pairs, so that disclosing one derived value reveals nothing about the salt or about any value derived from it for another purpose.
 
-This is a fast key-derivation function, not a password-hashing function such as Argon2. A slow or memory-hard function protects a secret of low entropy against guessing. The salt here has approximately 128 bits of entropy, so an adversary who does not hold it faces a search of approximately 2<sup>128</sup> salts, which a per-guess work factor does not materially lengthen; a slow function would only add cost to every value the salt holders derive. A salt derived from a passcode or other low-entropy secret MUST first be stretched into a `Salt_128` with a password-hashing function before it is used here.
+This is a fast key-derivation function, not a password-hashing function such as Argon2. A slow or memory-hard function protects a secret of low entropy against guessing. The salt here has approximately 128 bits of entropy, so a classical adversary who does not hold it faces a search of approximately 2<sup>128</sup> salts, which a per-guess work factor does not materially lengthen; a slow function would only add cost to every value the salt holders derive. A salt derived from a passcode or other low-entropy secret MUST first be stretched into a `Salt_128` with a password-hashing function before it is used here.
 
 ### Autonomic IDentifier (AID) Fields
 
@@ -2364,7 +2364,7 @@ The blind for the transaction event with sequence number `sn` in the Registry wh
 
 The unique-entropy `u` field value is that output encoded as a `Salt_256` primitive (code `a`).
 
-Including the Registry SAID in the path means that an Issuer who uses one salt for several Registries still produces distinct blinds in each of them, so a blind disclosed for one Registry cannot be used to test the blinded states of another.
+Including the Registry SAID in the path means that an Issuer who uses one salt for several Registries still produces distinct blinds in each of them, so a blind disclosed for one Registry cannot be used to test the blinded states of another. This protects against a Disclosee who has received a blind, not against a holder of the salt: anyone who holds the salt can read each Registry SAID from the Issuer's Registries and derive that Registry's blinds. An Issuer therefore MUST NOT use one salt for Registries whose designated Disclosers differ.
 
 For example, given the salt `0ABhY2Rjc3BlY3dvcmtyYXdm` and the Registry SAID `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ`:
 
