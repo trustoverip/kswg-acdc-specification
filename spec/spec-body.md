@@ -103,17 +103,15 @@ A unique-entropy, `u` field, MAY optionally appear in any block (field map) at a
 
 #### Hierarchical deterministic derivation function
 
-This section defines the hierarchical deterministic derivation function. A use that names a context string for it, such as [Deriving the blind](#deriving-the-blind), MUST derive its value as defined here, so that two parties holding the salt, which may run different implementations, derive the same value. The other uses of hierarchical deterministic derivation in this specification name no context string, and this section does not yet govern them.
+This section defines the hierarchical deterministic derivation function. A use that names a domain label for it, such as [Deriving the blind](#deriving-the-blind), MUST derive its value as defined here, so that two parties holding the salt, which may run different implementations, derive the same value. The other uses of hierarchical deterministic derivation in this specification name no domain label, and this section does not yet govern them.
 
-The inputs are a secret salt, a context string, a path, and an output length.
+The inputs are a secret salt, a path, and an output length.
 
 1. The salt MUST be a `Salt_128` primitive (code `0A`), whose raw value is 16 bytes with approximately 128 bits of entropy.
-2. The context string is a fixed string given by the use that invokes the function. Each use names its own context string, and no two uses share one.
-3. The path is a string given by the use, encoded as UTF-8. A numeric index in a path MUST be rendered as lowercase hexadecimal with no leading zeros. Components of a path are separated by `.`, which cannot occur in a qualified Base64 value.
-4. The key material is the 16 raw bytes of the salt followed by the bytes of the path. Because the salt has a fixed length, this concatenation is unambiguous.
-5. The output is the first output-length bytes of BLAKE3 in key-derivation mode (`derive_key`) [[75](#BLAKE3)], given the context string and the key material.
+2. The path is a string formed by the use. It MUST begin with the use's domain label, a fixed string that the use names and that no other use shares, followed by a single space. A numeric index in a path MUST be rendered as lowercase hexadecimal with no leading zeros. Components of a path after the domain label are separated by `.`, which cannot occur in a qualified Base64 value.
+3. The output is the first output-length bytes of BLAKE3 in key-derivation mode (`derive_key`) [[75](#BLAKE3)], given the path, encoded as UTF-8, as the context string and the 16 raw bytes of the salt as the key material.
 
-The context string separates each use from every other use of the same salt, including the derivation of key pairs, so that disclosing one derived value reveals nothing about the salt or about any value derived from it for another purpose.
+The domain label separates each use from every other use of the same salt, including the derivation of key pairs, so that disclosing one derived value reveals nothing about the salt or about any value derived from it for another purpose.
 
 This is a fast key-derivation function, not a password-hashing function such as Argon2. A slow or memory-hard function protects a secret of low entropy against guessing. The salt here has approximately 128 bits of entropy, so a classical adversary who does not hold it faces a search of approximately 2<sup>128</sup> salts, which a per-guess work factor does not materially lengthen; a slow function would only add cost to every value the salt holders derive. A salt derived from a passcode or other low-entropy secret MUST first be stretched into a `Salt_128` with a password-hashing function before it is used here.
 
@@ -2358,8 +2356,7 @@ In some cases, the Blindable-State-Registry may provide correlatable information
 The blind for the transaction event with sequence number `sn` in the Registry whose SAID is `rd` is computed with the [hierarchical deterministic derivation function](#hierarchical-deterministic-derivation-function), given
 
 - the secret salt shared between the Issuer and the Discloser,
-- the context string `KERI ACDC 2026-12-02 blindable state blind`,
-- the path formed from the Registry SAID `rd`, in its qualified Base64 text form, followed by `.`, followed by `sn` rendered as lowercase hexadecimal with no leading zeros, and
+- the path formed from the domain label `KERI ACDC blindable state blind`, a single space, the Registry SAID `rd` in its qualified Base64 text form, `.`, and `sn` rendered as lowercase hexadecimal with no leading zeros, and
 - an output length of 32 bytes.
 
 The unique-entropy `u` field value is that output encoded as a `Salt_256` primitive (code `a`).
@@ -2370,9 +2367,9 @@ For example, given the salt `0ABhY2Rjc3BlY3dvcmtyYXdm` and the Registry SAID `EC
 
 | `sn` | path | raw blind (hex) | `u` |
 |---|---|---|---|
-| 1 | `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.1` | `3883d8e4a5796b14634a22219e48f3b4e920a53567e22060e518ec43c054ac9f` | `aDiD2OSleWsUY0oiIZ5I87TpIKU1Z-IgYOUY7EPAVKyf` |
-| 2 | `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.2` | `f86b1240f5115bd0b3d4d9fc9a73aafb6b06e2392c7e58b97e69f6a5f49feb89` | `aPhrEkD1EVvQs9TZ_JpzqvtrBuI5LH5YuX5p9qX0n-uJ` |
-| 26 | `ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.1a` | `c4806b5be4083165f960eb8af2d7071d53d05a26ff46dbe6e532f5f6362429a7` | `aMSAa1vkCDFl-WDrivLXBx1T0Fom_0bb5uUy9fY2JCmn` |
+| 1 | `KERI ACDC blindable state blind ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.1` | `c8373c84949f9e6aebc5e5f95d39b221129b87b7dd0b3929470504064489c1a1` | `aMg3PISUn55q68Xl-V05siESm4e33Qs5KUcFBAZEicGh` |
+| 2 | `KERI ACDC blindable state blind ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.2` | `cbc525898f3aa1b22762bb32feacc9d88f6ef34e059c92576b3a15a4ecd9d95a` | `aMvFJYmPOqGyJ2K7Mv6sydiPbvNOBZySV2s6FaTs2dla` |
+| 26 | `KERI ACDC blindable state blind ECOWJI9kAjpCFYJ7RenpJx2w66-GsGlhyKLO-Or3qOIQ.1a` | `7d5f164f6294ed454b807d1a17b62bc93fa018f65f16e382dcae8f88d27a7a91` | `aH1fFk9ilO1FS4B9Ghe2K8k_oBj2Xxbjgtyuj4jSenqR` |
 
 ##### Calculating the SAID of the serialized Blinded Attribute block
 
