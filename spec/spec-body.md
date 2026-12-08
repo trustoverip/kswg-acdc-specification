@@ -101,6 +101,28 @@ Datetime fields, such as the `dt` field, if any, MUST contain an [RFC-3339](#RFC
 
 `2020-08-22T17:50:09.988921+00:00`
 
+### Number Field Values
+
+A SAID commits to the serialization of a field map, and a Validator verifies it by parsing the field map and serializing it again. A number in a field value is therefore safe only if every implementation, in every language, writes the same value the same way. This section constrains numbers so that they are. It does not change fields whose values are protocol-meaningful integers, such as sequence numbers, which are hex-encoded strings as specified for each field.
+
+An integer in the range -(2<sup>53</sup> - 1) to 2<sup>53</sup> - 1 inclusive MAY appear as a native number in the serialization, such as `"age": 30` in JSON. It MUST be written as a plain integer: a leading `-` when negative, and no `+` sign, leading zeros, fraction or exponent. Implementations agree exactly on the value of every integer in this range [[8](#RFC8259)], including those that read every JSON number as an IEEE 754 double.
+
+Any other number, including any number with a fractional part and any integer outside that range, MUST appear as a CESR decimal number string primitive, which uses one of the codes `4H`, `5H`, `6H`, `7AAH`, `8AAH` or `9AAH` [[1](#CESR)]. An integer within the range MAY also appear in this form, such as when its Schema types the field as a decimal number string primitive. In a JSON, CBOR or MGPK serialization the primitive appears as a string in its qb64 text domain form, such as `"gpa": "4HABA3p5"` for 3.5. Because the primitive is a string to those serializations, it is written back byte for byte.
+
+The value of a decimal number string primitive is the exact decimal number that its decimal number string denotes. It is not limited to the precision or range of any binary floating-point format. The decimal number string MUST match the following pattern, and MUST NOT be `-0`:
+
+```
+-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?
+```
+
+That is, the string has an optional leading `-` and an integer part with no leading zeros. Only when the value has a nonzero fractional part does a `.` follow, and then the fractional digits end in a nonzero digit. There is no exponent, no `+` sign, and no other character. For example, `1.5`, `-0.25`, `0` and `12345678901234567890.5` are valid. `1.50`, `1.0`, `1.`, `.5`, `01`, `-0`, `+1` and `1e5` are not: `1.50` is written `1.5`, and `1.0` is written `1`. Each value therefore has exactly one valid decimal number string. NaN and the infinities are not numbers in this sense and MUST NOT appear in any form.
+
+An implementation MUST re-serialize the value of a decimal number string primitive exactly. When its native number types cannot hold the value exactly, it uses some other representation, such as an arbitrary-precision decimal type or the decimal number string itself. This matters in a CESR native serialization, where a field map holds the value rather than the string, and the primitive is written again from that value.
+
+An Issuer that starts from a binary floating-point value chooses the decimal digits that represent it. Two Issuers that convert the same binary value differently produce two different decimal values, and therefore different SAIDs. Both are valid, and neither is rejected.
+
+Numbers in a Schema are constrained separately, in the section on Numbers in a Schema below.
+
 ### Partially Disclosable Attribute Section Field
 
 The top-level Attribute section `a`, field value MAY have as its value a nested field map. Each level of nesting MAY be fully expanded or represented by its SAID. When present, the `a` field value provides the so-called payload data of the ACDC. The `a` field syntax is described in more detail below. An ACDC MUST not have both an `a` field and an `A` field (see next section) when it has either.
@@ -224,6 +246,12 @@ ACDCs MUST use static JSON Schema (i.e., SAIDifiable Schema). These MAY include 
 #### Schema dialect
 
 The Schema dialect for ACDC 1.0 MUST be JSON Schema 2020-12 and is indicated by the identifier `"https://json-schema.org/draft/2020-12/schema"`  [[10](#JSch)] [[11](#JSch_202012)]. This is indicated in a JSON Schema via the value of the top-level `$schema` field. Although the value of `$schema` is expressed as a URI, de-referencing does not provide a dynamically downloadable schema dialect validation code. This would be an attack vector. The Validator MUST control the tooling code dialect used for Schema validation and hence the tooling dialect version actually used. A mismatch between the supported tooling code dialect version and the `$schema` string value SHOULD cause the validation to fail. The string MUST be treated simply as an identifier that communicates the intended dialect to be processed by the Schema validation tool. When provided, the top-level `$schema` field value for ACDC version 1.0 MUST be "https://json-schema.org/draft/2020-12/schema".
+
+#### Numbers in a Schema
+
+A Schema is always a JSON document, and its SAID commits to its serialization, so the spelling of every number in it feeds its `$id`. Every number in a Schema, such as the value of `maxLength` or `minItems`, MUST be an integer in the range -(2<sup>53</sup> - 1) to 2<sup>53</sup> - 1 inclusive, written as a plain integer with no `+` sign, leading zeros, fraction or exponent. A tool that computes or verifies a Schema SAID MUST refuse a Schema that contains any other number rather than rewrite it. A number such as `1e9` is an integer in value, but JSON serializers write it back differently: Python writes `1000000000.0` and JavaScript writes `1000000000`, so a SAID computed over `1e9` cannot be reproduced by either.
+
+JSON Schema's numeric keywords, such as `minimum`, `maximum` and `multipleOf`, apply only to JSON number instances. A field whose value is a CESR decimal number string primitive is a JSON string, which those keywords do not constrain. Its Schema types it as `"type": "string"`, and any constraint on its numeric value, such as a range, is a matter for the Validator's business logic rather than Schema validation.
 
 #### Schema Versioning
 
@@ -546,7 +574,7 @@ Suppose that the subschema for the  Attribute section of an ACDC is as follows:
           "gpa":
           {
             "description": "Grade Point Average",
-            "type": "number"
+            "type": "string"
           },
           "grades":
           {
@@ -583,17 +611,17 @@ Suppose that the subschema for the  Attribute section of an ACDC is as follows:
                   "history":
                   {
                     "description": "History Grade",
-                    "type": "number"
+                    "type": "string"
                   },
                   "english":
                   {
                     "description": "English Grade",
-                    "type": "number"
+                    "type": "string"
                   },
                   "math":
                   {
                     "description": "Math Grade",
-                    "type": "number"
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -613,22 +641,24 @@ Attribute section:
 ```python
 "a":
 {
-    "d": "ELI2TuO6mLF0cR_0iU57EjYK4dExHIHdHxlRcAdO6x-U",
+    "d": "EMPVFeYm0iw_BmUtBl93DWNT9-Gqxoq9V_ljE8aWca93",
     "u": "0ABhY2Rjc3BlY3dvcmtyYXcw",
     "i": "ECWJZFBtllh99fESUOrBvT3EtBujWtDKCmyzDAXWhYmf",
     "name": "Zoe Doe",
-    "gpa": 3.5,
+    "gpa": "4HABA3p5",
     "grades":
     {
-        "d": "EFQnBFeKAeS4DAWYoKDwWXOT4h2-XaGk7-w4-2N4ktXy",
+        "d": "EOXuJ4ANvPQEfchutU6rV5SPLqOMxqCLB4jiyAA4eCOq",
         "u": "0ABhY2Rjc3BlY3dvcmtyYXcx",
-        "history": 3.5,
-        "english": 4.0,
-        "math": 3.0
+        "history": "4HABA3p5",
+        "english": "6HABAAA4",
+        "math": "6HABAAA3"
     }
 }
 ```
 
+
+The grade values are CESR decimal number string primitives, as described in the section on Number Field Values: `4HABA3p5` is 3.5, `6HABAAA4` is 4, and `6HABAAA3` is 3.
 
 The Attribute section subschema includes a `oneOf` composition operator at the grades subblock. The `grades` subblock has both a block level SAID, `d` and UUID, `u` field. This means that the `grades` subblock detail can be hidden so that only the top-level fields in the Attribute section are disclosed. The following shows a compatible partially disclosed variant of the Attribute section.
 
@@ -637,12 +667,12 @@ Partially disclosed Attribute section:
 ```python
 "a":
 {
-    "d": "ELI2TuO6mLF0cR_0iU57EjYK4dExHIHdHxlRcAdO6x-U",
+    "d": "EMPVFeYm0iw_BmUtBl93DWNT9-Gqxoq9V_ljE8aWca93",
     "u": "0ABhY2Rjc3BlY3dvcmtyYXcw",
     "i": "ECWJZFBtllh99fESUOrBvT3EtBujWtDKCmyzDAXWhYmf",
     "name": "Zoe Doe",
-    "gpa": 3.5,
-    "grades": "EFQnBFeKAeS4DAWYoKDwWXOT4h2-XaGk7-w4-2N4ktXy"
+    "gpa": "4HABA3p5",
+    "grades": "EOXuJ4ANvPQEfchutU6rV5SPLqOMxqCLB4jiyAA4eCOq"
 }
 ```
 
@@ -652,7 +682,7 @@ Notice that the compact form of the `grades` subblock has as the field value of 
 The fully compact section would be as follows:
 
 ```python
-"a": "ELI2TuO6mLF0cR_0iU57EjYK4dExHIHdHxlRcAdO6x-U"
+"a": "EMPVFeYm0iw_BmUtBl93DWNT9-Gqxoq9V_ljE8aWca93"
 ```
 Notice that the compact form of the `a` block has as the field value of the `a` field the value of the SAID, `d` field in the expanded `a` section (see above).
 
@@ -1119,6 +1149,8 @@ When the top-level Edge-group, the Edge Section includes more than one Edge dire
 
 The Weight, `w` field, is OPTIONAL but when present, it MUST appear immediately following all of the SAID, `d` field, UUID, `u` field (when present), and Operator, `o` field (when present) in the Edge-group block. The Weight field enables weighted averages with Operators that perform some type of weighted average, such as the `WAVG` Operator. The top-level Edge-group MUST NOT have a weight, `w` field, because it is not a member of another Edge-group.
 
+The value of a Weight, `w`, field in an Edge-group or an Edge MUST be a string that holds either a non-negative integer, such as `"2"`, or a rational fraction, such as `"1/3"`, which is a ratio of non-negative integers written `n/d` whose denominator is not zero. These are the forms used for the weights of fractionally weighted thresholds in KERI [[2](#KERI)]. A rational fraction is exact, so a weighted average computed from such weights does not depend on floating-point rounding.
+
 A Edge-group with a weight MAY provide an aggregate of weighted directed Edges. Weighted directed Edges MAY represent degrees of confidence or likelihood. PGs with weighted, directed Edges are commonly used for machine learning or reasoning under uncertainty. The Weight, `w` field provides a reserved label that MAY be the primary weight on an Edge group to be applied by the Operator of its enclosing Edge-group. To elaborate, many aggregating Operators used for automated reasoning, such as the weighted average, `WAVG`, Operator, or ranking aggregation Operators, depend on each input's weight. To simplify the semantics for such Operators, the Weight, `w`, field MUST be the reserved field label for weighting. Other fields with other labels (labeled Edge-group properties) MAY provide other types of weights, but having a default label, namely `w`, simplifies the default definitions of weighted Operators.
 
 ##### Labeled nested edge and edge-group fields
@@ -1212,7 +1244,7 @@ The `NOT` unary Operator, when present, inverts the validation truthiness of the
 
 ###### Weight, `w` field.
 
-The Weight, `w` field MUST appear immediately following the SAID, `d` field, UUID, `u` field, Node, `n` field, Schema, `s` field, or Operator, `o` field (when present) in the Edge block. The Weight field enables weighted direct Edges. The weighted directed Edges within an enclosing Edge-group MAY be aggregated when that Edge-group's Operator performs some type of weighted average.
+The Weight, `w` field MUST appear immediately following the SAID, `d` field, UUID, `u` field, Node, `n` field, Schema, `s` field, or Operator, `o` field (when present) in the Edge block. The Weight field enables weighted direct Edges. The weighted directed Edges within an enclosing Edge-group MAY be aggregated when that Edge-group's Operator performs some type of weighted average. The value of the Weight, `w` field has the form given in the section on the Edge-group Weight, `w` field above.
 
 Weighted directed Edges may represent degrees of confidence or likelihood. PGs with weighted, directed Edges are commonly used for machine learning or reasoning under uncertainty. The Weight, `w` field provides a reserved label for the primary Weight on an Edge. To elaborate, many aggregating operators used for automated reasoning, such as the weighted average, `WAVG`, Operator, or ranking aggregation Operators, depend on each input's Weight. To simplify the semantics for such Operators, the Weight, `w` field is the reserved field label for weighting. Other fields with other labels (labeled Edge properties) could provide other types of weights, but having a default label, namely `w` simplifies the default definitions of weighted Operators.
 
@@ -4065,24 +4097,24 @@ Amy uses this to issue a transcript ACDC to Bob as follows:
 <!-- example: transcriptExpanded -->
 ```python
 {
-    "v": "ACDCCAACAAJSONAAXG.",
-    "d": "EAHU2Aby51UiUtAxthONvCXnYMwle2JxoOg9VUDWeYRq",
+    "v": "ACDCCAACAAJSONAAXi.",
+    "d": "EGL0cckfUbJpoc5pKpSoftU6QM3qkvRH1G_pIejXlBdl",
     "u": "0ABhY2Rjc3BlY3dvcmtyYXdk",
     "i": "ECmiMVHTfZIjhA_rovnfx73T3G_FJzIQtzDn1meBVLAz",
     "rd": "EOMMCyztOvg970W0dZVJT2JIwlQ22DSeY7wtxNBBtpmX",
-    "s": "EMm9Gn9Qq9gkRQduJx9Vjtj3b3l1cVpe4Sv18EdAVRtb",
+    "s": "EANnxzK0znL22MtRvWM6268xGkVOkeqzx4c41W2QpHIT",
     "a": {
-        "d": "ELI2TuO6mLF0cR_0iU57EjYK4dExHIHdHxlRcAdO6x-U",
+        "d": "EMPVFeYm0iw_BmUtBl93DWNT9-Gqxoq9V_ljE8aWca93",
         "u": "0ABhY2Rjc3BlY3dvcmtyYXcw",
         "i": "ECWJZFBtllh99fESUOrBvT3EtBujWtDKCmyzDAXWhYmf",
         "name": "Zoe Doe",
-        "gpa": 3.5,
+        "gpa": "4HABA3p5",
         "grades": {
-            "d": "EFQnBFeKAeS4DAWYoKDwWXOT4h2-XaGk7-w4-2N4ktXy",
+            "d": "EOXuJ4ANvPQEfchutU6rV5SPLqOMxqCLB4jiyAA4eCOq",
             "u": "0ABhY2Rjc3BlY3dvcmtyYXcx",
-            "history": 3.5,
-            "english": 4.0,
-            "math": 3.0
+            "history": "4HABA3p5",
+            "english": "6HABAAA4",
+            "math": "6HABAAA3"
         }
     },
     "e": {
@@ -4136,12 +4168,12 @@ This ACDC can be compacted into its most compact form. This is as follows:
 ```python
 {
     "v": "ACDCCAACAAJSONAAGg.",
-    "d": "EAHU2Aby51UiUtAxthONvCXnYMwle2JxoOg9VUDWeYRq",
+    "d": "EGL0cckfUbJpoc5pKpSoftU6QM3qkvRH1G_pIejXlBdl",
     "u": "0ABhY2Rjc3BlY3dvcmtyYXdk",
     "i": "ECmiMVHTfZIjhA_rovnfx73T3G_FJzIQtzDn1meBVLAz",
     "rd": "EOMMCyztOvg970W0dZVJT2JIwlQ22DSeY7wtxNBBtpmX",
-    "s": "EMm9Gn9Qq9gkRQduJx9Vjtj3b3l1cVpe4Sv18EdAVRtb",
-    "a": "ELI2TuO6mLF0cR_0iU57EjYK4dExHIHdHxlRcAdO6x-U",
+    "s": "EANnxzK0znL22MtRvWM6268xGkVOkeqzx4c41W2QpHIT",
+    "a": "EMPVFeYm0iw_BmUtBl93DWNT9-Gqxoq9V_ljE8aWca93",
     "e": "EKlVDgiwF_LvLcc2OojJNkT4i1k8GgO1ILQk2raIoUzr",
     "r": "EMZf9m0XYwqo4L8tnIDMZuX7YCZnMswS7Ta9j0CuYfjU"
 }
@@ -4153,7 +4185,7 @@ The schema for this ACDC is as follows:
 <!-- example: transcriptSchema -->
 ```json
 {
-    "$id": "EMm9Gn9Qq9gkRQduJx9Vjtj3b3l1cVpe4Sv18EdAVRtb",
+    "$id": "EANnxzK0znL22MtRvWM6268xGkVOkeqzx4c41W2QpHIT",
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Transcript Schema",
     "description": "Transcript JSON Schema for acm ACDC.",
@@ -4239,7 +4271,7 @@ The schema for this ACDC is as follows:
                         },
                         "gpa": {
                             "description": "Grade Point Average",
-                            "type": "number"
+                            "type": "string"
                         },
                         "grades": {
                             "description": "Grades Block",
@@ -4269,15 +4301,15 @@ The schema for this ACDC is as follows:
                                         },
                                         "history": {
                                             "description": "History Grade",
-                                            "type": "number"
+                                            "type": "string"
                                         },
                                         "english": {
                                             "description": "English Grade",
-                                            "type": "number"
+                                            "type": "string"
                                         },
                                         "math": {
                                             "description": "Math Grade",
-                                            "type": "number"
+                                            "type": "string"
                                         }
                                     },
                                     "additionalProperties": false
@@ -4320,7 +4352,7 @@ The schema for this ACDC is as follows:
                         },
                         "w": {
                             "description": "Edge Section Weight",
-                            "type": "number"
+                            "type": "string"
                         },
                         "accreditation": {
                             "description": "Accreditation Edge",
@@ -4358,7 +4390,7 @@ The schema for this ACDC is as follows:
                                         },
                                         "w": {
                                             "description": "Edge Weight",
-                                            "type": "number"
+                                            "type": "string"
                                         }
                                     },
                                     "additionalProperties": false
@@ -4398,7 +4430,7 @@ The schema for this ACDC is as follows:
                                         },
                                         "w": {
                                             "description": "Edge Group Weight",
-                                            "type": "number"
+                                            "type": "string"
                                         },
                                         "research": {
                                             "description": "Research Edge",
@@ -4436,7 +4468,7 @@ The schema for this ACDC is as follows:
                                                         },
                                                         "w": {
                                                             "description": "Edge Weight",
-                                                            "type": "number"
+                                                            "type": "string"
                                                         }
                                                     },
                                                     "additionalProperties": false
@@ -4479,7 +4511,7 @@ The schema for this ACDC is as follows:
                                                         },
                                                         "w": {
                                                             "description": "Edge Weight",
-                                                            "type": "number"
+                                                            "type": "string"
                                                         }
                                                     },
                                                     "additionalProperties": false
@@ -4538,24 +4570,24 @@ The resulting ACDC is as follows:
 <!-- example: simpleTranscriptExpanded -->
 ```python
 {
-    "v": "ACDCCAACAAJSONAAOD.",
-    "d": "EEpeIvCdedpcSm_X5YqP8QMp7WSdXu7uL2HUGBziH5UH",
+    "v": "ACDCCAACAAJSONAAOf.",
+    "d": "EJzno64HvlalVyp5u1bTmS9hBi1t8v1UZjz-keFTR9k0",
     "u": "0ABhY2Rjc3BlY3dvcmtyYXdl",
     "i": "ECmiMVHTfZIjhA_rovnfx73T3G_FJzIQtzDn1meBVLAz",
     "rd": "EOMMCyztOvg970W0dZVJT2JIwlQ22DSeY7wtxNBBtpmX",
-    "s": "EKq-KXY-8jd5OR9WEWjj6JRRRRrvtdzqBNkOh9Oj0afK",
+    "s": "EEwWy3P9lxEzjMPg6y-0JqWcLkMgPR8GGE2ABhQabnSw",
     "a": {
-        "d": "ELI2TuO6mLF0cR_0iU57EjYK4dExHIHdHxlRcAdO6x-U",
+        "d": "EMPVFeYm0iw_BmUtBl93DWNT9-Gqxoq9V_ljE8aWca93",
         "u": "0ABhY2Rjc3BlY3dvcmtyYXcw",
         "i": "ECWJZFBtllh99fESUOrBvT3EtBujWtDKCmyzDAXWhYmf",
         "name": "Zoe Doe",
-        "gpa": 3.5,
+        "gpa": "4HABA3p5",
         "grades": {
-            "d": "EFQnBFeKAeS4DAWYoKDwWXOT4h2-XaGk7-w4-2N4ktXy",
+            "d": "EOXuJ4ANvPQEfchutU6rV5SPLqOMxqCLB4jiyAA4eCOq",
             "u": "0ABhY2Rjc3BlY3dvcmtyYXcx",
-            "history": 3.5,
-            "english": 4.0,
-            "math": 3.0
+            "history": "4HABA3p5",
+            "english": "6HABAAA4",
+            "math": "6HABAAA3"
         }
     },
     "e": {
@@ -4582,12 +4614,12 @@ The most compact variant of this ACDC is as follows:
 ```python
 {
     "v": "ACDCCAACAAJSONAAGg.",
-    "d": "EEpeIvCdedpcSm_X5YqP8QMp7WSdXu7uL2HUGBziH5UH",
+    "d": "EJzno64HvlalVyp5u1bTmS9hBi1t8v1UZjz-keFTR9k0",
     "u": "0ABhY2Rjc3BlY3dvcmtyYXdl",
     "i": "ECmiMVHTfZIjhA_rovnfx73T3G_FJzIQtzDn1meBVLAz",
     "rd": "EOMMCyztOvg970W0dZVJT2JIwlQ22DSeY7wtxNBBtpmX",
-    "s": "EKq-KXY-8jd5OR9WEWjj6JRRRRrvtdzqBNkOh9Oj0afK",
-    "a": "ELI2TuO6mLF0cR_0iU57EjYK4dExHIHdHxlRcAdO6x-U",
+    "s": "EEwWy3P9lxEzjMPg6y-0JqWcLkMgPR8GGE2ABhQabnSw",
+    "a": "EMPVFeYm0iw_BmUtBl93DWNT9-Gqxoq9V_ljE8aWca93",
     "e": "ELhvGYtKnX58nUjvXRpAdgez7ukDVgHiNvbILvk39awY",
     "r": "EMZf9m0XYwqo4L8tnIDMZuX7YCZnMswS7Ta9j0CuYfjU"
 }
@@ -4598,7 +4630,7 @@ The ACDC's schema is as follows:
 <!-- example: simpleTranscriptSchema -->
 ```json
 {
-    "$id": "EKq-KXY-8jd5OR9WEWjj6JRRRRrvtdzqBNkOh9Oj0afK",
+    "$id": "EEwWy3P9lxEzjMPg6y-0JqWcLkMgPR8GGE2ABhQabnSw",
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Transcript Schema",
     "description": "Transcript JSON Schema for acm ACDC.",
@@ -4684,7 +4716,7 @@ The ACDC's schema is as follows:
                         },
                         "gpa": {
                             "description": "Grade Point Average",
-                            "type": "number"
+                            "type": "string"
                         },
                         "grades": {
                             "description": "Grades Block",
@@ -4714,15 +4746,15 @@ The ACDC's schema is as follows:
                                         },
                                         "history": {
                                             "description": "History Grade",
-                                            "type": "number"
+                                            "type": "string"
                                         },
                                         "english": {
                                             "description": "English Grade",
-                                            "type": "number"
+                                            "type": "string"
                                         },
                                         "math": {
                                             "description": "Math Grade",
-                                            "type": "number"
+                                            "type": "string"
                                         }
                                     },
                                     "additionalProperties": false
@@ -4765,7 +4797,7 @@ The ACDC's schema is as follows:
                         },
                         "w": {
                             "description": "Edge Section Weight",
-                            "type": "number"
+                            "type": "string"
                         },
                         "accreditation": {
                             "description": "Far Node SAID",
@@ -4797,7 +4829,7 @@ The ACDC's schema is as follows:
                                 },
                                 "w": {
                                     "description": "Edge Group Weight",
-                                    "type": "number"
+                                    "type": "string"
                                 },
                                 "research": {
                                     "description": "Far Node SAID",
